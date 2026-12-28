@@ -1,0 +1,13 @@
+{
+  "nodes": {
+    "0": {"name": "Surface gateway", "x": 60, "y": 60},
+    "1": {"name": "Shaft bottom", "x": 220, "y": 90},
+    "2": {"name": "North drive", "x": 420, "y": 80},
+    "3": {"name": "North face", "x": 620, "y": 120},
+    "4": {"name": "South decline", "x": 170, "y": 260},
+    "5": {"name": "South drive", "x": 380, "y": 280},
+    "6": {"name": "South face", "x": 600, "y": 300}
+  },
+  "tunnels": [[0,1,60],[1,2,80],[2,3,90],[0,4,90],[4,5,85],[5,6,90],[1,4,55],[2,5,70],[3,6,65]],
+  "exits": [0]
+}

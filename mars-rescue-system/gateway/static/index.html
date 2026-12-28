@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>M.A.R.S. Rescue Dashboard</title>
+<style>
+:root{--bg:#0d1014;--card:#161b22;--line:#2b333d;--text:#e8edf2;--dim:#93a0ad;--NORMAL:#35c47c;--CAUTION:#f5a400;--DANGER:#ff5247;--UNKNOWN:#7c8794}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 system-ui,sans-serif}
+header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;padding:12px 16px;border-bottom:1px solid var(--line)}
+h1{font-size:17px;margin:0}h2{font-size:12px;text-transform:uppercase;letter-spacing:.12em;color:var(--dim);margin:0 0 10px}
+.badge{padding:3px 12px;border-radius:999px;font-weight:700;color:#0d1014;background:var(--UNKNOWN)}
+main{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:14px;padding:14px;max-width:1300px;margin:auto}
+@media(max-width:800px){main{grid-template-columns:1fr}}
+section{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:14px;min-width:0}
+svg{width:100%;height:auto}svg text{fill:var(--text);font-size:13px}.node{cursor:pointer}
+button{background:#222a34;color:var(--text);border:1px solid var(--line);border-radius:5px;padding:7px 11px;cursor:pointer;font:inherit}
+button:focus-visible{outline:2px solid var(--CAUTION)}
+.row{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+table{width:100%;border-collapse:collapse}td{padding:3px 0;border-bottom:1px solid var(--line)}td:last-child{text-align:right;font-variant-numeric:tabular-nums}
+ul{margin:8px 0 0;padding-left:18px}li{margin-bottom:3px}.dim{color:var(--dim)}
+#log{max-height:260px;overflow:auto;font-size:13px}
+</style></head><body>
+<header><h1>M.A.R.S. Rescue Dashboard</h1><div><span id="mode" class="dim"></span> <span id="system" class="badge">CONNECTING</span></div></header>
+<main>
+<div style="display:grid;gap:14px;align-content:start;min-width:0">
+<section><h2>Mine map</h2><svg id="map" viewBox="0 0 700 350" role="img" aria-label="Mine map"></svg>
+<div class="dim">Solid lines: tunnels. Blue dashes: radio route in use. Green: safest way out from the selected zone.</div></section>
+<section><h2>Event log</h2><div id="log"></div></section>
+</div>
+<div style="display:grid;gap:14px;align-content:start;min-width:0">
+<section><h2 id="title">Zone</h2><div id="detail"></div></section>
+<section id="sim" hidden><h2>Simulation controls</h2><div class="dim">Acts on the selected zone.</div>
+<div class="row"><button data-c="gas $ 4">Methane leak</button><button data-c="co $ 4">CO rise</button><button data-c="water $ 75">Flooding</button><button data-c="temp $ 52">Fire heat</button><button data-c="sos $">Worker SOS</button><button data-c="fault $">Sensor fault</button></div>
+<div class="row"><button data-c="kill $">Destroy node</button><button data-c="revive $">Restore node</button><button data-c="clear $">Clear hazard</button><button data-c="reset">Reset all</button></div></section>
+</div>
+</main>
+<script>
+let selected = 3, state = null;
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+const UNITS = {ch4:['Methane','x clean air'],co:['Carbon monoxide','x clean air'],air:['Air quality','x clean air'],water:['Water level','%'],temp:['Temperature','°C'],hum:['Humidity','%'],vib:['Vibration','g']};
+function line(a, b, color, width, dash) {
+  return `<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" stroke="${color}" stroke-width="${width}" stroke-dasharray="${dash || ''}" stroke-linecap="round"/>`;
+}
+function draw() {
+  const by = Object.fromEntries(state.nodes.map(n => [n.id, n]));
+  let out = state.tunnels.map(([a, b]) => line(by[a], by[b], '#313b47', 12)).join('');
+  const route = by[selected].route || [];
+  for (let i = 1; i < route.length; i++) out += line(by[route[i - 1]], by[route[i]], 'var(--NORMAL)', 6);
+  for (const n of state.nodes) if (n.report && n.status === 'ONLINE' && by[n.report.via]) out += line(n, by[n.report.via], '#59a7ff', 2, '6 6');
+  for (const n of state.nodes) {
+    out += `<g class="node" data-id="${n.id}" tabindex="0" role="button" aria-label="${esc(n.name)}: ${n.zone}">` +
+      `<circle cx="${n.x}" cy="${n.y}" r="${n.id === selected ? 20 : 15}" fill="var(--${n.zone})" stroke="${n.id === selected ? '#fff' : '#0d1014'}" stroke-width="3" ${n.status === 'OFFLINE' ? 'stroke-dasharray="4 3"' : ''}/>` +
+      `<text x="${n.x}" y="${n.y + 36}" text-anchor="middle">${esc(n.name)}</text></g>`;
+  }
+  const focused = document.activeElement && document.activeElement.closest('#map .node');
+  const keep = focused && focused.dataset.id;
+  $('map').innerHTML = out;
+  if (keep) $('map').querySelector(`[data-id="${keep}"]`).focus();
+  $('system').textContent = state.system;
+  $('system').style.background = `var(--${state.system})`;
+  $('mode').textContent = state.simulation ? 'SIMULATION' : 'LIVE HARDWARE';
+  $('sim').hidden = !state.simulation;
+  const n = by[selected], r = n.report || {};
+  $('title').textContent = n.name;
+  let rows = Object.keys(UNITS).filter(k => k in r).map(k => `<tr><td>${UNITS[k][0]}</td><td>${r[k] === null ? 'FAULT' : esc(r[k]) + ' ' + UNITS[k][1]}</td></tr>`).join('');
+  if (n.report) rows += `<tr><td>Battery</td><td>${esc(r.battery)}%</td></tr><tr><td>Confidence</td><td>${esc(r.confidence)}%</td></tr><tr><td>Hops to gateway</td><td>${r.hops + 1}</td></tr><tr><td>Data age</td><td>${n.age} s</td></tr>`;
+  const exit = n.route ? n.route.map(i => esc(by[i].name)).join(' → ') : 'No route avoids a danger zone. Stay, seek refuge and call rescue.';
+  $('detail').innerHTML = `<p><span class="badge" style="background:var(--${n.zone})">${n.zone}</span> <span class="dim">${n.status}${n.status !== 'ONLINE' && n.report ? ', showing last known values' : ''}</span></p>` +
+    `<table>${rows}</table><p><b>Way out:</b> ${exit}</p><ul>${n.advice.map(a => `<li>${esc(a)}</li>`).join('')}</ul>`;
+  $('log').innerHTML = state.events.map(e => `<div><span class="dim">${new Date(e.at * 1000).toLocaleTimeString()}</span> ${esc(e.text)}</div>`).join('') || '<span class="dim">No events yet.</span>';
+}
+function pick(e) {
+  const g = e.target.closest('.node');
+  if (g && +g.dataset.id) { selected = +g.dataset.id; draw(); }
+}
+$('map').addEventListener('click', pick);
+$('map').addEventListener('keydown', e => { if (e.key === 'Enter') pick(e); });
+$('sim').addEventListener('click', e => {
+  if (e.target.dataset.c) fetch('/api/sim', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({cmd: e.target.dataset.c.replace('$', selected)})});
+});
+async function poll() {
+  try {
+    state = await (await fetch('/api/state')).json();
+    draw();
+  } catch (e) {
+    $('system').textContent = 'GATEWAY UNREACHABLE';
+    $('system').style.background = 'var(--UNKNOWN)';
+  }
+  setTimeout(poll, 700);
+}
+poll();
+</script></body></html>
